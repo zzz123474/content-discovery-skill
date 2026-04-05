@@ -42,8 +42,48 @@ Phase 1: Analyze → Phase 2: Expand Keywords → Phase 3: Multi-Channel Search 
 
 **Steps**:
 
-1. If input is a URL, use `web_fetch` to extract the page content. Parse the title, author, platform, and main body.
-2. Build a **6-dimension content profile**:
+1. **Determine content type and extraction strategy** based on the URL domain:
+
+   | URL Pattern | Platform | Extraction Method |
+   |-------------|----------|-------------------|
+   | `*.douyin.com/video/*` | 抖音视频 | **Strategy A**: See "Video/Social Content Extraction" below |
+   | `*.bilibili.com/video/*` | B站视频 | `web_fetch` (B站页面支持SSR，可直接提取标题、简介、UP主) |
+   | `*.youtube.com/watch*` | YouTube | `web_fetch` then parse title/description |
+   | `*.xiaohongshu.com/*` | 小红书 | `web_fetch` (部分页面可提取标题和正文) |
+   | `*.zhihu.com/*` | 知乎 | `web_fetch` directly |
+   | `*.weixin.qq.com/*` | 微信公众号 | `web_fetch` (部分可提取，否则 ask user to paste) |
+   | Other URLs | 通用网页 | `web_fetch` directly |
+   | User pastes text directly | 纯文本 | Skip extraction, parse directly |
+
+2. **If `web_fetch` fails to extract meaningful content** (e.g., JS-rendered pages like Douyin, some Xiaohongshu pages), apply **Strategy A: Video/Social Content Extraction**:
+
+### Strategy A: Video/Social Content Extraction (Fallback)
+
+When `web_fetch` returns only navigation/framework HTML without actual content:
+
+**Step A1: Ask user for content**
+Politely ask the user to provide the video/article content:
+> "无法直接读取这个页面的内容（平台限制）。请帮我提供以下信息之一：
+> 1. **视频文案/描述文字**（抖音分享按钮 → 复制链接 → 文案区文字）
+> 2. **视频的核心观点/主题**（一两句话概括）
+> 3. **视频标题**
+>
+> 有了这些信息我就能精准帮你找同款。"
+
+**Step A2: If user provides text**, proceed to build the content profile directly.
+
+**Step A3: Try supplementary extraction** (optional, in parallel with asking user):
+- Use `web_search` with the video ID or URL to find cached/reposted content that contains the video description:
+  ```
+  web_search: "{video_id}" OR "{partial URL}" site:douyin.com
+  web_search: "{博主名}" "{关键词从URL中提取}" 抖音
+  ```
+- Check if the video has been reposted to platforms that support `web_fetch` (e.g., B站, 微博, 今日头条)
+
+**Step A4: Extract from share text**
+If user shares a Douyin link via copy, the clipboard often contains both the URL and the video description text. Parse the description text from the share text if available.
+
+3. After successfully extracting content (via `web_fetch` or user input), build a **6-dimension content profile**:
 
 | Dimension | Description | Example |
 |-----------|-------------|---------|
@@ -94,8 +134,9 @@ Distribute keywords across matched channels based on content type. Use `web_sear
 | AI Tool / Product | Default `web_search` | `site:producthunt.com`, `site:github.com/awesome-*` | "alternatives to [tool]", "[category] tools 2025" |
 | Open-Source Project | Default `web_search` | `site:github.com` with topic/trending keywords | "similar to [project]", "[language] [category] library" |
 | Academic Paper | Default `web_search` | `site:arxiv.org`, `site:semanticscholar.org` | Summarize related research directions |
-| Social Media | Default `web_search` | `site:x.com`, `site:xiaohongshu.com` | Trending topic analysis |
-| Video / Course | Default `web_search` | `site:youtube.com`, `site:bilibili.com` | "[topic] tutorial 2025" |
+| Social Media | Default `web_search` | `site:x.com`, `site:xiaohongshu.com`, `site:weibo.com` | Trending topic analysis |
+| Video / Course | Default `web_search` | `site:youtube.com`, `site:bilibili.com`, `site:douyin.com` | "[topic] tutorial 2025" |
+| Douyin Video | Default `web_search` | Search by博主名 + 关键词 (抖音内容无法用 `site:douyin.com` 精准搜索) | Combine博主名 with topic keywords; search reposts on other platforms |
 
 ### Search Execution Strategy
 
@@ -262,7 +303,9 @@ When user triggers the skill, determine the mode:
 
 | User Input | Mode | Starting Phase |
 |------------|------|----------------|
-| Provides URL, text, or screenshot | Full Mode | Phase 1 |
+| Provides a **regular URL** (article, GitHub, etc.) | Full Mode | Phase 1 (web_fetch) |
+| Provides a **video URL** (Douyin, YouTube, Bilibili) | Full Mode | Phase 1 (try web_fetch, fallback to Strategy A) |
+| Provides a **video URL + pastes content text** | Full Mode | Phase 1 (skip extraction, parse directly) |
 | Says "find more about [topic]" | Quick Mode | Phase 2 |
 | Says "similar to this [paste content]" | Full Mode | Phase 1 |
 
